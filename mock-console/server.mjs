@@ -8,8 +8,12 @@
 // the change check notices the new look.
 import http from "node:http";
 
+// Change this to "2" and push to main to "ship a redesign": the Demo capture workflow then
+// re-records the clip and opens a pull request with the new UI. MOCK_VERSION overrides it locally.
+const UI_VERSION = "1";
+
 const PORT = Number(process.env.PORT || 4000);
-const V2 = process.env.MOCK_VERSION === "2";
+const V2 = (process.env.MOCK_VERSION || UI_VERSION) === "2";
 const PASSWORD = "demo1234";
 
 const accent = V2 ? "#7c3aed" : "#e5532d";

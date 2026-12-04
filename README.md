@@ -65,6 +65,18 @@ Run step 4 again (without `--force`). Expected:
 - The terminal says the frames changed and rebuilds the clip.
 - Run it once more: "No visible change ... Nothing updated."
 
+## 6. Test the automation on GitHub
+
+The **Demo capture** workflow (`.github/workflows/demo-capture.yml`) runs whenever `mock-console/` changes on `main`. It records the Demo Console in GitHub Actions and opens a pull request if the clip changed. It needs no secrets.
+
+1. In Settings > Actions > General, allow GitHub Actions to create and approve pull requests.
+2. Push the workflows to `main`. The first run has no baseline yet, so it opens **"Update Demo Console clip (version 1)"**. Merge it: the clip and baseline are now stored in the repo.
+3. Ship a "redesign": in `mock-console/server.mjs` set `const UI_VERSION = "2";`, commit and push to `main`.
+4. The workflow sees the frames changed and opens **"Update Demo Console clip (version 2)"** with the new poster, mp4, webm and baseline. Merge it.
+5. Run the workflow again from the Actions tab: it reports "No visible change" and opens no pull request.
+
+Don't commit `images/` or `tools/console-capture/baseline/` from your Mac: fonts render differently on macOS and Linux, so a Mac baseline would always look "changed" in Actions. Let the workflow make them.
+
 ## What to check
 
 | Check | Where |

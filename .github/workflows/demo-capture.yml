@@ -1,0 +1,106 @@
+# Demo capture: the same "UI changed -> new clip -> pull request" loop as console-capture.yml,
+# but against the Demo Console (mock-console/) with fixed clicks, so it needs no secrets.
+# Use it to test the automation: change UI_VERSION in mock-console/server.mjs and push to main.
+name: Demo capture
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mock-console/**"
+      - "tools/console-capture/flows/**"
+      - "tools/console-capture/capture-offline-demo.ts"
+      - "tools/console-capture/poster.ts"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild the clip even if nothing changed"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: demo-capture
+  cancel-in-progress: false
+
+defaults:
+  run:
+    working-directory: tools/console-capture
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/console-capture/package-lock.json
+
+      - name: Install ffmpeg
+        working-directory: .
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - run: npm ci
+
+      - name: Start the Demo Console
+        working-directory: .
+        run: |
+          node mock-console/server.mjs > mock-console.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:4000 && break; sleep 1; done
+          cat mock-console.log
+          curl -sf -o /dev/null http://localhost:4000 || { echo "Demo Console did not start"; exit 1; }
+
+      - name: Record buy-number
+        id: record
+        env:
+          CONSOLE_URL: http://localhost:4000
+          CONSOLE_EMAIL: demo@example.com
+          CONSOLE_PASSWORD: demo1234
+          GOOGLE_GENERATIVE_AI_API_KEY: offline
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: |
+          npm run demo:offline -- --flow buy-number $FORCE | tee capture.log
+          echo "version=$(grep -o 'version [0-9]' ../../mock-console.log | head -1)" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Demo capture"
+            echo '```'
+            grep -E "Changed share|No visible change|KB|Updated" capture.log || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: demo-capture-frames
+          path: |
+            tools/console-capture/out/buy-number/
+            images/console/buy-number/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Open a pull request if the clip changed
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: bot/demo-capture
+          base: main
+          add-paths: |
+            images/console/**
+            tools/console-capture/baseline/**
+          commit-message: "Update Demo Console clip (${{ steps.record.outputs.version }})"
+          title: "Update Demo Console clip (${{ steps.record.outputs.version }})"
+          body: |
+            The Demo Console UI changed (now ${{ steps.record.outputs.version }}), so the capture workflow re-recorded `buy-number`.
+
+            - `images/console/buy-number/`: new poster, mp4 and webm
+            - `tools/console-capture/baseline/buy-number/`: new baseline frames for the next change check
+
+            Frames are attached to the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+          delete-branch: true

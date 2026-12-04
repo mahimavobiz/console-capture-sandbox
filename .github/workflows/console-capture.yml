@@ -1,0 +1,132 @@
+# CD: re-records console flows against the real (test) console and opens a pull request
+# when a clip changed. It never pushes to main: a person reviews and merges the PR.
+#
+# Needs repository secrets: CONSOLE_TEST_EMAIL, CONSOLE_TEST_PASSWORD, GEMINI_API_KEY.
+# Optional repository variables: CONSOLE_URL (e.g. the staging console), STAGEHAND_MODEL.
+# Also enable Settings > Actions > General > "Allow GitHub Actions to create and approve pull requests".
+name: Console capture
+
+on:
+  schedule:
+    - cron: "30 3 * * 1" # Mondays 03:30 UTC
+  workflow_dispatch:
+    inputs:
+      flow:
+        description: "Flow to record (file name in tools/console-capture/flows, without .ts). Empty = all flows."
+        required: false
+        default: ""
+      force:
+        description: "Rebuild the clip even if nothing changed"
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - "tools/console-capture/flows/**"
+      - "tools/console-capture/capture.ts"
+      - "tools/console-capture/poster.ts"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: console-capture
+  cancel-in-progress: false
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      HAS_SECRETS: ${{ secrets.CONSOLE_TEST_EMAIL != '' && secrets.CONSOLE_TEST_PASSWORD != '' && secrets.GEMINI_API_KEY != '' }}
+    defaults:
+      run:
+        working-directory: tools/console-capture
+    steps:
+      - name: Skip when secrets are missing
+        if: env.HAS_SECRETS != 'true'
+        working-directory: .
+        run: echo "::warning::Console capture skipped. Add CONSOLE_TEST_EMAIL, CONSOLE_TEST_PASSWORD and GEMINI_API_KEY as repository secrets."
+
+      - uses: actions/checkout@v4
+        if: env.HAS_SECRETS == 'true'
+
+      - uses: actions/setup-node@v4
+        if: env.HAS_SECRETS == 'true'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/console-capture/package-lock.json
+
+      - name: Install ffmpeg
+        if: env.HAS_SECRETS == 'true'
+        working-directory: .
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - if: env.HAS_SECRETS == 'true'
+        run: npm ci
+
+      - name: Pick flows
+        if: env.HAS_SECRETS == 'true'
+        id: flows
+        env:
+          FLOW_INPUT: ${{ inputs.flow }}
+        run: |
+          if [ -n "$FLOW_INPUT" ]; then
+            if ! [[ "$FLOW_INPUT" =~ ^[a-z0-9-]+$ ]] || [ ! -f "flows/$FLOW_INPUT.ts" ]; then
+              echo "::error::Unknown flow '$FLOW_INPUT'"; exit 1
+            fi
+            flows="$FLOW_INPUT"
+          else
+            flows=$(ls flows/*.ts | xargs -n1 basename | sed 's/\.ts$//' | grep -v '^types$' | tr '\n' ' ')
+          fi
+          echo "Flows: $flows"
+          echo "list=$flows" >> "$GITHUB_OUTPUT"
+
+      - name: Record
+        if: env.HAS_SECRETS == 'true'
+        env:
+          CONSOLE_EMAIL: ${{ secrets.CONSOLE_TEST_EMAIL }}
+          CONSOLE_PASSWORD: ${{ secrets.CONSOLE_TEST_PASSWORD }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          CONSOLE_URL: ${{ vars.CONSOLE_URL }}
+          STAGEHAND_MODEL: ${{ vars.STAGEHAND_MODEL }}
+          FLOWS: ${{ steps.flows.outputs.list }}
+          FORCE: ${{ inputs.force && '--force' || '' }}
+        run: |
+          # Empty vars would override the script defaults, so drop them.
+          [ -z "$CONSOLE_URL" ] && unset CONSOLE_URL
+          [ -z "$STAGEHAND_MODEL" ] && unset STAGEHAND_MODEL
+          for flow in $FLOWS; do
+            echo "::group::$flow"
+            npm run capture -- --flow "$flow" $FORCE
+            echo "::endgroup::"
+          done
+
+      - name: Upload frames
+        if: always() && env.HAS_SECRETS == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: console-capture-frames
+          path: tools/console-capture/out/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Open a pull request if a clip changed
+        if: env.HAS_SECRETS == 'true'
+        uses: peter-evans/create-pull-request@v7
+        with:
+          branch: bot/console-capture
+          base: main
+          add-paths: |
+            images/console/**
+            tools/console-capture/baseline/**
+            tools/console-capture/cache/**
+          commit-message: "Update console clips"
+          title: "Update console clips"
+          body: |
+            The console UI changed, so the capture workflow re-recorded the clips.
+
+            Check `images/console/` (poster, mp4, webm) before merging. The frames are also attached to the [workflow run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}).
+          delete-branch: true

@@ -1,0 +1,78 @@
+# CI: proves the capture pipeline still works on every push and pull request.
+# Runs the offline demo against the Demo Console (mock-console/), so it needs no secrets,
+# no Gemini key and never touches a real console.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: tools/console-capture
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/console-capture/package-lock.json
+
+      - name: Install ffmpeg
+        working-directory: .
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Start the Demo Console
+        working-directory: .
+        run: |
+          node mock-console/server.mjs > mock-console.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null http://localhost:4000 && exit 0; sleep 1; done
+          echo "Demo Console did not start"; cat mock-console.log; exit 1
+
+      - name: Record the buy-number flow (offline demo)
+        env:
+          CONSOLE_URL: http://localhost:4000
+          CONSOLE_EMAIL: demo@example.com
+          CONSOLE_PASSWORD: demo1234
+          GOOGLE_GENERATIVE_AI_API_KEY: offline
+        run: npm run demo:offline -- --force
+
+      - name: Check the outputs
+        working-directory: images/console/buy-number
+        run: |
+          file clip.mp4 clip.webm poster.webp
+          file clip.mp4   | grep -q "MP4"
+          file clip.webm  | grep -q "WebM"
+          file poster.webp | grep -q "Web/P"
+
+      - name: Upload clip and frames
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: buy-number-offline
+          path: |
+            images/console/buy-number/
+            tools/console-capture/out/buy-number/
+            mock-console.log
+          if-no-files-found: ignore
+          retention-days: 7
