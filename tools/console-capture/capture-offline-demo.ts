@@ -29,6 +29,7 @@ import { fileURLToPath } from "node:url";
 import pixelmatch from "pixelmatch";
 import { PNG } from "pngjs";
 import type { Flow, Step } from "./flows/types.js";
+import { writePosterWebp } from "./poster.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(HERE, "..", "..");
@@ -192,6 +193,7 @@ async function main() {
       frames.push({ file, hold: step.holdSec ?? DEFAULT_HOLD });
       console.log(`  saved ${path.basename(file)}: ${step.caption}`);
     }
+    await writePosterWebp(page, frames[0].file, path.join(work, "poster.webp"), CLIP_WIDTH);
   } finally {
     await stagehand.close();
   }
@@ -219,8 +221,7 @@ async function main() {
   ffmpeg(["-f", "concat", "-safe", "0", "-i", listFile, "-vf", vf,
     "-c:v", "libvpx-vp9", "-crf", "40", "-b:v", "0", "-an",
     path.join(published, "clip.webm")]);
-  ffmpeg(["-i", frames[0].file, "-vf", `scale=${CLIP_WIDTH}:-2`, "-quality", "75",
-    path.join(published, "poster.webp")]);
+  fs.copyFileSync(path.join(work, "poster.webp"), path.join(published, "poster.webp"));
 
   // 5. Keep these frames as the new baseline.
   fs.rmSync(baseline, { recursive: true, force: true });

@@ -44,11 +44,16 @@ HEADLESS=false npm run capture -- --flow buy-number
 
 ## Run it in GitHub Actions
 
-1. Add three repository secrets (Settings > Secrets and variables > Actions): `CONSOLE_TEST_EMAIL`, `CONSOLE_TEST_PASSWORD`, `GEMINI_API_KEY`.
-2. In Settings > Actions > General, allow GitHub Actions to create pull requests.
-3. Push a change under `tools/console-capture/` to `docs/navigation-luma`: the workflow runs and, if the clip changed, opens a PR into `docs/navigation-luma`.
+Two workflows live in `.github/workflows/`:
 
-Manual runs (Actions tab) and the weekly schedule start working once the workflow file is on `main`. The workflow never pushes to `main`.
+- **`ci.yml` (CI):** runs on every push to `main` and every pull request. It typechecks, starts the Demo Console, records `buy-number` with the offline demo, and checks that `clip.mp4`, `clip.webm` and `poster.webp` are valid. It needs no secrets. The clip is attached to the run as an artifact.
+- **`console-capture.yml` (CD):** records every flow against the real test console every Monday, when you start it from the Actions tab (optionally for one flow, or with `force`), and when a flow or the capture script changes on `main`. If a clip changed, it opens a pull request from `bot/console-capture` into `main`. It never pushes to `main`.
+
+To turn on the CD workflow:
+
+1. Add three repository secrets (Settings > Secrets and variables > Actions): `CONSOLE_TEST_EMAIL`, `CONSOLE_TEST_PASSWORD`, `GEMINI_API_KEY`. Without them the workflow skips with a warning.
+2. Optional: add a repository variable `CONSOLE_URL` (for example the staging console) and `STAGEHAND_MODEL`.
+3. In Settings > Actions > General, allow GitHub Actions to create and approve pull requests.
 
 ## Add a flow
 
