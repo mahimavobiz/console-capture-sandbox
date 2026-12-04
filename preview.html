@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Clip preview</title>
+<style>
+  body{margin:0;padding:32px 16px;font:16px/1.6 system-ui,sans-serif;background:#0f1115;color:#e7e9ee}
+  main{max-width:820px;margin:0 auto} p{color:#a3a9b5}
+  video{width:100%;height:auto;border-radius:12px;border:1px solid rgba(128,128,128,.25)}
+  figcaption{font-size:14px;opacity:.75;margin-top:8px}
+  .spacer{height:110vh;border-left:2px dashed #2b2f37;margin:24px 0;padding-left:12px;color:#6b7280}
+</style>
+</head>
+<body>
+<main>
+  <h1>Buy a phone number</h1>
+  <p>This page shows the clip the way a docs page would: the still image appears at once, and the video
+     only downloads when you scroll down to it.</p>
+  <div class="spacer">Scroll down. Open DevTools &gt; Network first to watch clip.webm load only when it comes into view.</div>
+  <figure>
+    <video id="clip" muted loop playsinline preload="none"
+           poster="images/console/buy-number/poster.webp" width="1280" height="800">
+      <source src="images/console/buy-number/clip.webm" type="video/webm">
+      <source src="images/console/buy-number/clip.mp4" type="video/mp4">
+    </video>
+    <figcaption>Search the inventory and pick a number. The monthly fee is shown for each number.</figcaption>
+  </figure>
+</main>
+<script>
+  // Same loading rule as snippets/console-clip.jsx
+  const v = document.getElementById("clip");
+  new IntersectionObserver((es, io) => {
+    if (es.some(e => e.isIntersecting)) { v.preload = "auto"; v.play().catch(() => {}); io.disconnect(); }
+  }, { rootMargin: "200px" }).observe(v);
+</script>
+</body>
+</html>

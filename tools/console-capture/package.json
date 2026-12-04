@@ -1,0 +1,22 @@
+{
+  "name": "vobiz-console-capture",
+  "private": true,
+  "type": "module",
+  "description": "Records Vobiz console flows with Stagehand and turns them into short docs clips.",
+  "scripts": {
+    "capture": "tsx capture.ts",
+    "typecheck": "tsc --noEmit",
+    "demo:offline": "tsx capture-offline-demo.ts --flow buy-number"
+  },
+  "dependencies": {
+    "@browserbasehq/stagehand": "3.7.4",
+    "pixelmatch": "7.1.0",
+    "pngjs": "7.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.2",
+    "@types/pngjs": "6.0.5",
+    "tsx": "4.19.2",
+    "typescript": "5.7.2"
+  }
+}
